@@ -171,6 +171,40 @@ def check_3d_completeness(
     # 2. Missing-prop detector: 3D standalone thin/small foreground props (D > 0) whose pixels in
     #    Master have nearly identical flat neutral color to surrounding D == 0 ground!
     #    Flag connected D > 0 blobs with low Master contrast vs surrounding open ground.
+    master_f = master.astype(np.float32)
+    col3d_f = col3d.astype(np.float32)
+    grad_m = np.zeros(master.shape[:2], dtype=np.float32)
+    grad_m[:-1, :] += np.mean(np.abs(master_f[1:, :, :] - master_f[:-1, :, :]), axis=2)
+    grad_m[:, :-1] += np.mean(np.abs(master_f[:, 1:, :] - master_f[:, :-1, :]), axis=2)
+    grad_m *= 0.5
+
+    lbl_p, n_p = label(D > 0)
+    missing_blobs = []
+    for cid in range(1, n_p + 1):
+        prop_mask = lbl_p == cid
+        px_cnt = int(prop_mask.sum())
+        if px_cnt < 16 or px_cnt > 1800:
+            continue
+        ring = binary_dilation(prop_mask, iterations=5) & (~binary_dilation(D > 0, iterations=1)) & (D == 0)
+        if int(ring.sum()) < 24:
+            continue
+        # Only audit props that visibly stand out from surrounding ground in the 3D greybox
+        ring_3d_rgb = col3d_f[ring].mean(axis=0)
+        prop_3d_diff = float(np.mean(np.abs(col3d_f[prop_mask] - ring_3d_rgb)))
+        if prop_3d_diff < 14.0:
+            continue
+        ring_m_rgb = master_f[ring].mean(axis=0)
+        prop_m_diff = float(np.mean(np.abs(master_f[prop_mask] - ring_m_rgb)))
+        prop_m_grad = float(grad_m[prop_mask].mean())
+        if prop_m_diff < 14.0 and prop_m_grad < 12.0:
+            ys, xs = np.where(prop_mask)
+            missing_blobs.append({
+                "px": px_cnt,
+                "bbox": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())],
+                "master_vs_ground_mae": round(prop_m_diff, 2),
+                "master_interior_grad": round(prop_m_grad, 2),
+            })
+
     vis = master.copy()
     im_vis = Image.fromarray(vis)
     draw = ImageDraw.Draw(im_vis)
@@ -178,13 +212,18 @@ def check_3d_completeness(
         x0, y0, x1, y1 = b["bbox"]
         draw.rectangle([max(0, x0 - 4), max(0, y0 - 4), x1 + 4, y1 + 4], outline=(255, 60, 60), width=2)
         draw.text((max(0, x0 - 4), max(0, y0 - 14)), f"GHOST({b['px']}px)", fill=(255, 90, 90))
+    for b in missing_blobs:
+        x0, y0, x1, y1 = b["bbox"]
+        draw.rectangle([max(0, x0 - 4), max(0, y0 - 4), x1 + 4, y1 + 4], outline=(255, 195, 40), width=2)
+        draw.text((max(0, x0 - 4), max(0, y0 - 14)), f"MISSING({b['px']}px)", fill=(255, 215, 70))
 
     overlay_path = out_dir / "audit_3d_completeness_overlay.png"
     im_vis.save(overlay_path)
 
     return {
-        "pass": len(ghost_blobs) == 0,
+        "pass": (len(ghost_blobs) == 0) and (len(missing_blobs) == 0),
         "ghost_remnant_blobs": ghost_blobs,
+        "missing_prop_blobs": missing_blobs,
         "overlay_png": str(overlay_path),
     }
 

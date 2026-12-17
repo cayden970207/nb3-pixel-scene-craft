@@ -35,7 +35,7 @@ Hard architecture stays locked pixel-for-pixel at `(+0, +0)` on clean **cool-neu
 | **Mode B — Pure-2D `5.25×` Worldview Reskin** | Transforming or rebuilding a `640×360` 2:1 isometric 2D scene into an original worldview with **zero 3D modeling** | Worldview De-Anchoring Shell → `3×3` Chain-Locked `256×144` Domino Tiles → `300%` Seam & Completeness Audit (`scripts/domino_tile_tools.py`) |
 | **Mode C — Zero-Re-Feed Lossless Prop Patching & `1:1` Micro-Fixes** | Upgrading furniture or polishing isolated micro-defects (signboards, clipped openings, climbing vines) on a frozen Read-Only master | Pure `5.25× Point` prop extraction (`scripts/asset_extractor_v2.py`, `MAE = 0.000000`) OR `200×200 → 1000×1000` `1:1` surgical micro-patches (`shift=(+0,+0)`, `outer_MAE < 2.0`) |
 
-> **Works Everywhere (Dual-Channel Execution)**: Supports both **Auto Mode** (agent built-in NB3 image tool or async API via `scripts/toapis_nb3.py`) **and Zero-API Web Relay / Multi-Agent Flow Mode** (your agent builds exact `1344×756` Domino Guides + copyable prompts, then runs extraction, `(+0, +0)` alignment, DP `restitch`, and full-map audits automatically).
+> **Works Everywhere (Dual-Channel Execution)**: Supports both **Auto Mode** (native built-in Nano Banana image generation in **Antigravity** with zero API key needed, or async API via `scripts/toapis_nb3.py`) **and Zero-API Web Relay / Multi-Agent Flow Mode** (your agent builds exact `1344×756` Domino Guides + copyable prompts, then runs extraction, `(+0, +0)` alignment, DP `restitch`, and full-map audits automatically). Tip: pass `--extract median` when committing JPEG outputs (`1344×756` `.jpg` from Antigravity or Gemini Web) for sharper `1px` outlines via phase-locked `3×3` core-median sampling.
 
 ---
 

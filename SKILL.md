@@ -34,7 +34,9 @@ Before generating any tiles, guide the user cleanly through these four rules:
 3. **Strict Workspace Isolation**: **NEVER write project assets into `<SKILL_DIR>`!** Create a clean working folder inside the user's current workspace (e.g., `./pixel_scenes/<scene_id>/`) and only **read** `scripts/` and `references/` from `<SKILL_DIR>`.
 4. **Mandatory Pilot Gate & Dual-Channel NB3 Execution**:
    - Always verify **`C0` (`256×144` → `5.25×`)** with the user at `300%` zoom BEFORE batch-generating remaining Domino tiles!
-   - **Channel 1 (Automatic — Built-in Image Tool or API)**: Strictly **1 concurrent call** per built-in image tool; at most **1 retry after 15s** on HTTP 503; never retry HTTP 429. Optional async runner: `scripts/toapis_nb3.py` when `TOAPIS_API_KEY` is configured.
+   - **Channel 1 (Automatic — Built-in Image Tool or API)**: Strictly **1 concurrent call** per built-in image tool (or `2–4` non-overlapping wavefront tiles where supported); at most **1 retry after 15s** on HTTP 503; never retry HTTP 429.
+     - **Antigravity Zero-API Fast Path**: Antigravity's built-in Nano Banana image generation outputs native `1344×756` (`5.25×`) 16:9 tiles directly without `TOAPIS_API_KEY` or manual web-relay uploads. Because built-in outputs (and Gemini web downloads) are JPEG-encoded, pass `--extract median` on `atomic_domino.py commit` to strip 1px JPEG block-boundary ringing with phase-locked `3×3` core-median sampling.
+     - Optional async runner: `scripts/toapis_nb3.py` when `TOAPIS_API_KEY` is configured.
    - **Channel 2 (Zero-API Web Relay / Multi-Worker Parallel Flow)**: Build exact `1344×756` guides via `scripts/atomic_domino.py`, run `1–4` parallel workers via the **Even/Odd Wavefront** (`--max-shift 3`), and run extraction, shift verification, DP `restitch`, and audits automatically.
 
 ---

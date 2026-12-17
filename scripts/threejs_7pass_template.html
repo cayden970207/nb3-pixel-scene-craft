@@ -112,6 +112,8 @@ const sanityGates = {
   char_height_px: Number((1.78 * ORTHO_PX_PER_M).toFixed(1)),
   pass: axisErrPx < 0.001,
 };
+document.getElementById('resLabel').textContent =
+  `${LOGICAL_W}x${LOGICAL_H} @ ${ORTHO_PX_PER_M.toFixed(1)} ortho-px/m`;
 document.getElementById('gates').textContent =
   `2:1 Ratio=${sanityGates.iso_2to1_ratio_x} | AxisErr=${sanityGates.ortho_axis_error_px}px | Char=${sanityGates.char_height_px}px | Gate=${sanityGates.pass ? 'PASS' : 'FAIL'}`;
 
