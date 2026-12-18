@@ -86,6 +86,27 @@ def make_double_key_guide(color_im: Image.Image, hard_mask: np.ndarray | None, b
     return Image.fromarray(out.astype(np.uint8), "RGB")
 
 
+def extract_tile_256x144(raw_path: Path, method: str = "box") -> Tuple[Image.Image, float | None]:
+    """Extract logical 256x144 tile from 16:9 NB3 output via Box downsample or phase-locked 3x3 median."""
+    if method == "median":
+        from asset_extractor_v2 import extract_virtual_grid
+
+        raw_rgb = np.array(Image.open(raw_path).convert("RGB"))
+        snapped, mad = extract_virtual_grid(raw_rgb, TILE_W, TILE_H)
+        return Image.fromarray(snapped, "RGB"), mad
+    return box_extract_256x144(raw_path), None
+
+
+def apply_shift_edge_pad(arr: np.ndarray, dx: int, dy: int) -> np.ndarray:
+    """Shift an HxWxC tile by (dx, dy) using edge-pixel replication instead of #000000 zero padding."""
+    if dx == 0 and dy == 0:
+        return arr.copy()
+    h, w = arr.shape[:2]
+    ys = np.clip(np.arange(h) - dy, 0, h - 1)
+    xs = np.clip(np.arange(w) - dx, 0, w - 1)
+    return arr[np.ix_(ys, xs)]
+
+
 def box_extract_256x144(raw_path: Path) -> Image.Image:
     """Exact Box downsample any 16:9 NB3 output (1344x756 or 2K) to logical 256x144."""
     im = Image.open(raw_path).convert("RGB")
@@ -317,7 +338,8 @@ def cmd_commit(args: argparse.Namespace) -> None:
 
     tdir = out_dir / tile["name"]
     tdir.mkdir(parents=True, exist_ok=True)
-    ext = box_extract_256x144(Path(args.raw))
+    extract_method = getattr(args, "extract", "box")
+    ext, phase_mad = extract_tile_256x144(Path(args.raw), method=extract_method)
     ext_arr = np.array(ext)
 
     canvas = np.array(Image.open(out_dir / "working_canvas.png").convert("RGB"))
@@ -325,13 +347,8 @@ def cmd_commit(args: argparse.Namespace) -> None:
     ox, oy = tile["ox"], tile["oy"]
 
     dx, dy, mae = find_best_shift(ext_arr, canvas, locked, ox, oy, max_shift=args.max_shift)
-    # Apply integer shift if non-zero
-    aligned = np.zeros_like(ext_arr)
-    y0_c, y1_c = max(0, -dy), min(TILE_H, TILE_H - dy)
-    x0_c, x1_c = max(0, -dx), min(TILE_W, TILE_W - dx)
-    y0_r, y1_r = max(0, dy), min(TILE_H, TILE_H + dy)
-    x0_r, x1_r = max(0, dx), min(TILE_W, TILE_W + dx)
-    aligned[y0_r:y1_r, x0_r:x1_r] = ext_arr[y0_c:y1_c, x0_c:x1_c]
+    # Apply integer shift using edge replication (never zero-fill #000000 black strips)
+    aligned = apply_shift_edge_pad(ext_arr, dx, dy)
 
     # Guard against pure #000000 black
     pb = int(np.sum((aligned[:, :, 0] == 0) & (aligned[:, :, 1] == 0) & (aligned[:, :, 2] == 0)))
@@ -353,9 +370,13 @@ def cmd_commit(args: argparse.Namespace) -> None:
     tile["shift"] = [int(dx), int(dy)]
     tile["overlap_mae"] = round(mae, 3)
     tile["pure_black_px"] = pb
+    tile["extract"] = extract_method
+    if phase_mad is not None:
+        tile["phase_mad"] = round(phase_mad, 3)
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=2))
     done_n = sum(1 for t in plan["tiles"] if t["committed"])
-    print(f"[COMMIT] {tile['name']} ({done_n}/{len(plan['tiles'])}): shift=({dx:+d},{dy:+d})px, overlap_MAE={mae:.2f}, pure_black={pb}")
+    mad_str = f", phase_MAD={phase_mad:.2f}" if phase_mad is not None else ""
+    print(f"[COMMIT] {tile['name']} ({done_n}/{len(plan['tiles'])}): shift=({dx:+d},{dy:+d})px, overlap_MAE={mae:.2f}, pure_black={pb}{mad_str}")
 
 
 def cmd_restitch(args: argparse.Namespace) -> None:
@@ -474,7 +495,9 @@ def cmd_bridge_apply(args: argparse.Namespace) -> None:
     ox, oy = meta["ox"], meta["oy"]
     gx0, gy0, gx1, gy1 = meta["patch_roi"]
 
-    cand = np.array(box_extract_256x144(Path(args.raw)))
+    extract_method = getattr(args, "extract", "box")
+    cand_im, _ = extract_tile_256x144(Path(args.raw), method=extract_method)
+    cand = np.array(cand_im)
     anchor_mask = np.ones((TILE_H, TILE_W), dtype=bool)
     anchor_mask[gy0:gy1, gx0:gx1] = False
 
@@ -483,12 +506,7 @@ def cmd_bridge_apply(args: argparse.Namespace) -> None:
     full_mask[oy : oy + TILE_H, ox : ox + TILE_W] = anchor_mask
     dx, dy, mae = find_best_shift(cand, master, full_mask, ox, oy, max_shift=8)
 
-    aligned = np.zeros_like(cand)
-    y0_c, y1_c = max(0, -dy), min(TILE_H, TILE_H - dy)
-    x0_c, x1_c = max(0, -dx), min(TILE_W, TILE_W - dx)
-    y0_r, y1_r = max(0, dy), min(TILE_H, TILE_H + dy)
-    x0_r, x1_r = max(0, dx), min(TILE_W, TILE_W + dx)
-    aligned[y0_r:y1_r, x0_r:x1_r] = cand[y0_c:y1_c, x0_c:x1_c]
+    aligned = apply_shift_edge_pad(cand, dx, dy)
 
     # Interior-constrained DP splice inside expanded band around patch_roi (pad=8px)
     pad = int(args.dp_pad)
@@ -544,7 +562,8 @@ def main() -> None:
     p_c.add_argument("--work", required=True)
     p_c.add_argument("--tile", required=True)
     p_c.add_argument("--raw", required=True)
-    p_c.add_argument("--max-shift", type=int, default=12)
+    p_c.add_argument("--max-shift", type=int, default=3, help="Max integer alignment shift px (default 3 per V6.2)")
+    p_c.add_argument("--extract", choices=["box", "median"], default="box", help="Extraction filter: box (default) or phase-locked 3x3 median (recommended for JPEG outputs)")
 
     p_r = sub.add_parser("restitch", help="Run V5.1/V5.2 interior-constrained DP seam restitch")
     p_r.add_argument("--work", required=True)
@@ -571,6 +590,7 @@ def main() -> None:
     p_ba.add_argument("--raw", required=True)
     p_ba.add_argument("--out", required=True)
     p_ba.add_argument("--dp-pad", type=int, default=8)
+    p_ba.add_argument("--extract", choices=["box", "median"], default="box", help="Extraction filter: box (default) or phase-locked 3x3 median")
 
     p_lm = sub.add_parser("lock-master", help="Record SHA-256 and optionally chmod 444 read-only master")
     p_lm.add_argument("--master", required=True)

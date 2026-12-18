@@ -21,7 +21,6 @@ def load_key(env_file: str | None) -> str:
     if os.environ.get("TOAPIS_API_KEY"):
         return os.environ["TOAPIS_API_KEY"].strip()
     candidates = [env_file] if env_file else [
-        os.path.expanduser("~/Downloads/ctg_keys.env"),
         ".env",
     ]
     for path in candidates:
